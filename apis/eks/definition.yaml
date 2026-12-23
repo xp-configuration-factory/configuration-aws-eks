@@ -60,7 +60,8 @@ spec:
                       them; this map is for resources whose identifier AWS
                       assigns and nobody can predict, above all the
                       PodIdentityAssociation. Keys are the
-                      krm.kcl.dev/composition-resource-name values
+                      composition resource names
+                      (crossplane.io/composition-resource-name)
                       ("kubernetesCluster", "controlplaneRole", "nodegroupRole",
                       "ebsCSIDriverRole", "nodeGroupPublic",
                       "ebsCSIDriverPodIdentityAssociation", "vpc-cni-addon",

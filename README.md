@@ -14,7 +14,7 @@ In this specific configuration, the API contains:
 
 - **an [AWS EKS](/apis/eks/definition.yaml) custom resource type.**
 - **Composition:** Configured in [/apis/eks/composition.yaml](/apis/eks/composition.yaml)
-- **Embedded Function:** The Composition logic is encapsulated within [embedded function](/functions/eks/main.k)
+- **Embedded Function:** The Composition logic is encapsulated within [embedded function](/functions/eks/)
 
 ## Deployment
 

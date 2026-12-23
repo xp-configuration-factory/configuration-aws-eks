@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"maps"
 
 	"github.com/crossplane/function-sdk-go/errors"
 	"github.com/crossplane/function-sdk-go/resource"
@@ -28,7 +27,7 @@ func (noValidate) Validate(*input) error { return nil }
 type built struct {
 	resources map[resource.Name]*resource.DesiredComposed
 	edges     []usageEdge
-	messages  []string
+	messages  []string // what a closed gate waits for
 }
 
 // A decorator applies a rule to the whole desired set, once every component
@@ -74,7 +73,12 @@ func compose(in *input, components []component, decorators []decorator) (*output
 		if err != nil {
 			return nil, err
 		}
-		maps.Copy(out.resources, b.resources)
+		for name, r := range b.resources {
+			if _, ok := out.resources[name]; ok {
+				return nil, errors.Errorf("more than one component builds the resource %s", name)
+			}
+			out.resources[name] = r
+		}
 		edges = append(edges, b.edges...)
 		out.messages = append(out.messages, b.messages...)
 	}

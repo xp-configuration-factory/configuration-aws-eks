@@ -29,6 +29,8 @@ func (ebsCSIDriver) Build(in *input) (built, error) {
 	}
 	if in.createAfter(keyEBSCSIDriverAddon, keyEBSCSIDriverPodIdentity, keyNodeGroup) {
 		models[keyEBSCSIDriverAddon] = addon(in, keyEBSCSIDriverAddon, "aws-ebs-csi-driver", ptr.To(`{"defaultStorageClass": {"enabled": true}}`))
+	} else {
+		messages = append(messages, waitsFor(keyEBSCSIDriverAddon, keyEBSCSIDriverPodIdentity, keyNodeGroup))
 	}
 	resources, err := toComposedResources(models)
 	return built{

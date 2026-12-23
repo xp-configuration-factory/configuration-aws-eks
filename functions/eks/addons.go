@@ -14,15 +14,21 @@ type addons struct{ noValidate }
 
 func (addons) Build(in *input) (built, error) {
 	models := map[resource.Name]any{}
+	var messages []string
 	if in.createAfter(keyVPCCNIAddon, keyClusterAuth) {
 		models[keyVPCCNIAddon] = addon(in, keyVPCCNIAddon, "vpc-cni", ptr.To(`{"env": {"AWS_VPC_K8S_CNI_CUSTOM_NETWORK_CFG":"false"}}`))
+	} else {
+		messages = append(messages, waitsFor(keyVPCCNIAddon, keyClusterAuth))
 	}
 	if in.createAfter(keyPodIdentityAgentAddon, keyNodeGroup) {
 		models[keyPodIdentityAgentAddon] = addon(in, keyPodIdentityAgentAddon, "eks-pod-identity-agent", nil)
+	} else {
+		messages = append(messages, waitsFor(keyPodIdentityAgentAddon, keyNodeGroup))
 	}
 	resources, err := toComposedResources(models)
 	return built{
 		resources: resources,
+		messages:  messages,
 		// The EBS CSI driver gets its credentials from the agent.
 		edges: []usageEdge{
 			{Of: keyPodIdentityAgentAddon, By: keyProviderConfigHelm},

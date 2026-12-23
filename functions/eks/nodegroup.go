@@ -13,7 +13,14 @@ const roleNodeGroup = "nodegroup"
 
 // nodeGroup is the managed node group and its role. The nodes wait for the VPC
 // CNI, without which they never become ready.
-type nodeGroup struct{ noValidate }
+type nodeGroup struct{}
+
+func (nodeGroup) Validate(in *input) error {
+	if in.nodeCount == 0 {
+		return errors.New("spec.parameters.nodes.count must be at least 1")
+	}
+	return nil
+}
 
 func (nodeGroup) Build(in *input) (built, error) {
 	models := map[resource.Name]any{
@@ -24,15 +31,16 @@ func (nodeGroup) Build(in *input) (built, error) {
 			"arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",
 		),
 	}
+	var messages []string
 	if in.createAfter(keyNodeGroup, keyVPCCNIAddon) {
-		if in.nodeCount == 0 {
-			return built{}, errors.New("spec.parameters.nodes.count must be at least 1")
-		}
 		models[keyNodeGroup] = eksNodeGroup(in)
+	} else {
+		messages = append(messages, waitsFor(keyNodeGroup, keyVPCCNIAddon))
 	}
 	resources, err := toComposedResources(models)
 	return built{
 		resources: resources,
+		messages:  messages,
 		edges: []usageEdge{
 			{Of: keyNodeGroup, By: keyProviderConfigHelm},
 			{Of: keyNodeGroup, By: keyProviderConfigKubernetes},

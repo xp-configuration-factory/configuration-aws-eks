@@ -2,8 +2,8 @@
 // gate with the resources behind it observed, every Usage, the external names, the status and the parameters with their
 // defaults.
 //
-// A CompositionTest cannot assert a Fatal result, so two renders that end in one (an unknown externalNames key, a node
-// count of 0 once the node group's gate is open) are covered by the unit tests of the function.
+// A CompositionTest cannot assert a Fatal result, so two inputs that end in one (an unknown externalNames key, a node
+// count of 0) are covered by the unit tests of the function.
 package main
 
 import (

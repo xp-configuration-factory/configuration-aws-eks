@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"k8s.io/utils/ptr"
 
 	"github.com/crossplane/function-sdk-go/resource"
@@ -25,15 +27,21 @@ func (cluster) Build(in *input) (built, error) {
 			"arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"),
 		keyCluster: eksCluster(in),
 	}
+	var messages []string
 	if in.clusterSecurityGroupID != "" {
 		models[keyClusterSecurityGroup] = clusterSecurityGroup(in)
+	} else {
+		messages = append(messages, fmt.Sprintf("%s is composed once %s reports its security group id", keyClusterSecurityGroup, keyCluster))
 	}
 	if in.createAfter(keyClusterAuth, keyCluster) {
 		models[keyClusterAuth] = clusterAuth(in)
+	} else {
+		messages = append(messages, waitsFor(keyClusterAuth, keyCluster))
 	}
 	resources, err := toComposedResources(models)
 	return built{
 		resources: resources,
+		messages:  messages,
 		edges: []usageEdge{
 			{Of: keyCluster, By: keyProviderConfigHelm},
 			{Of: keyCluster, By: keyProviderConfigKubernetes},

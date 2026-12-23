@@ -213,30 +213,6 @@ func TestAccessWaitsForTheClusterAndTheEntry(t *testing.T) {
 	}
 }
 
-// A closed gate says what it waits for.
-func TestClosedGatesSayWhatTheyWaitFor(t *testing.T) {
-	parameters := map[string]any{"iam": map[string]any{"principalArn": principal}}
-	rsp := run(t, &fnv1.RunFunctionRequest{Observed: &fnv1.State{Composite: xr(t, parameters)}})
-	var got []string
-	for _, r := range rsp.GetResults() {
-		got = append(got, r.GetMessage())
-	}
-	slices.Sort(got)
-	entry, policy := keyAccessEntry(principal), keyAccessPolicyAssociation(principal)
-	want := []string{
-		waitsFor(keyEBSCSIDriverPodIdentity, keyCluster),
-		waitsFor(entry, keyCluster),
-		waitsFor(policy, keyCluster, entry),
-	}
-	slices.Sort(want)
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("messages (-want +got):\n%s", diff)
-	}
-	if !strings.Contains(waitsFor(keyEBSCSIDriverPodIdentity, keyCluster), "kubernetesCluster is ready") {
-		t.Errorf("message does not name what it waits for")
-	}
-}
-
 // A resource that exists is never dropped because another one is unready:
 // Crossplane would delete it.
 func TestExistingResourcesStay(t *testing.T) {
@@ -339,7 +315,8 @@ func TestUsages(t *testing.T) {
 	})
 }
 
-// Two components composing the same name would silently overwrite each other.
+// compose rejects a name that two components build. No default component does,
+// and together they build every resource.
 func TestComponentsDoNotOverlap(t *testing.T) {
 	in, err := newInput(&fnv1.RunFunctionRequest{Observed: &fnv1.State{
 		Composite: xr(t, map[string]any{"iam": map[string]any{"principalArn": principal}}),
@@ -391,6 +368,110 @@ func TestExternalNames(t *testing.T) {
 	}
 }
 
+// A closed gate says what it waits for, until nothing waits any more.
+func TestGateMessages(t *testing.T) {
+	entry, policy := string(keyAccessEntry(principal)), string(keyAccessPolicyAssociation(principal))
+	var (
+		securityGroup    = "clusterSecurityGroupImport is composed once kubernetesCluster reports its security group id"
+		clusterAuth      = "kubernetesClusterAuth is composed once kubernetesCluster is ready"
+		nodeGroup        = "nodeGroupPublic is composed once vpc-cni-addon is ready"
+		accessEntry      = entry + " is composed once kubernetesCluster is ready"
+		accessPolicy     = policy + " is composed once kubernetesCluster and " + entry + " is ready"
+		vpcCNI           = "vpc-cni-addon is composed once kubernetesClusterAuth is ready"
+		podIdentityAgent = "eks-pod-identity-agent-addon is composed once nodeGroupPublic is ready"
+		podIdentity      = "ebsCSIDriverPodIdentityAssociation is composed once kubernetesCluster is ready"
+		ebsCSIDriver     = "aws-ebs-csi-driver-addon is composed once ebsCSIDriverPodIdentityAssociation and nodeGroupPublic is ready"
+	)
+	admin := map[string]any{"iam": map[string]any{"principalArn": principal}}
+	cases := map[string]struct {
+		parameters map[string]any
+		observed   map[string]*fnv1.Resource
+		want       []string
+	}{
+		"NothingObserved": {
+			parameters: admin,
+			want:       []string{securityGroup, clusterAuth, nodeGroup, accessEntry, accessPolicy, vpcCNI, podIdentityAgent, podIdentity, ebsCSIDriver},
+		},
+		// No access resource is asked for, so none waits.
+		"NoPrincipal": {
+			want: []string{securityGroup, clusterAuth, nodeGroup, vpcCNI, podIdentityAgent, podIdentity, ebsCSIDriver},
+		},
+		// The security group waits for its id, not for the cluster to be ready.
+		"ClusterReportsTheSecurityGroup": {
+			observed: map[string]*fnv1.Resource{string(keyCluster): observed(t, keyCluster, false)},
+			want:     []string{clusterAuth, nodeGroup, vpcCNI, podIdentityAgent, podIdentity, ebsCSIDriver},
+		},
+		"ClusterReady": {
+			parameters: admin,
+			observed:   readyResources(t, keyCluster),
+			want:       []string{nodeGroup, accessPolicy, vpcCNI, podIdentityAgent, ebsCSIDriver},
+		},
+		"NodeGroupNotReady": {
+			observed: func() map[string]*fnv1.Resource {
+				r := readyResources(t, keyCluster, keyClusterAuth, keyVPCCNIAddon, keyEBSCSIDriverPodIdentity)
+				r[string(keyNodeGroup)] = observed(t, keyNodeGroup, false)
+				return r
+			}(),
+			want: []string{podIdentityAgent, ebsCSIDriver},
+		},
+		"EverythingObserved": {
+			parameters: admin,
+			observed:   readyResources(t, slices.Collect(maps.Keys(kinds))...),
+		},
+		// What exists waits for nothing, whatever is unready.
+		"EverythingObservedNotReady": {
+			parameters: admin,
+			observed: func() map[string]*fnv1.Resource {
+				r := map[string]*fnv1.Resource{}
+				for name := range kinds {
+					r[string(name)] = observed(t, name, false)
+				}
+				return r
+			}(),
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			rsp := run(t, &fnv1.RunFunctionRequest{Observed: &fnv1.State{Composite: xr(t, tc.parameters), Resources: tc.observed}})
+			var got []string
+			for _, r := range rsp.GetResults() {
+				if r.GetSeverity() != fnv1.Severity_SEVERITY_NORMAL {
+					t.Errorf("result %q: want severity Normal, got %s", r.GetMessage(), r.GetSeverity())
+				}
+				got = append(got, r.GetMessage())
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("messages (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+type configMap struct {
+	noValidate
+	name resource.Name
+}
+
+func (c configMap) Build(*input) (built, error) {
+	resources, err := toComposedResources(map[resource.Name]any{c.name: map[string]any{"apiVersion": "v1", "kind": "ConfigMap"}})
+	return built{resources: resources}, err
+}
+
+// Without the error one of the two resources would silently be missing.
+func TestDuplicateResourceName(t *testing.T) {
+	in, err := newInput(&fnv1.RunFunctionRequest{Observed: &fnv1.State{Composite: xr(t, nil)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := compose(in, []component{configMap{name: "a"}, configMap{name: "b"}}, nil); err != nil {
+		t.Errorf("different names: %v", err)
+	}
+	_, err = compose(in, []component{configMap{name: "a"}, configMap{name: "a"}}, nil)
+	if err == nil || err.Error() != "more than one component builds the resource a" {
+		t.Errorf("same name: want an error naming it, got %v", err)
+	}
+}
+
 // An error leaves what earlier pipeline steps desire as it was.
 func TestInvalidInput(t *testing.T) {
 	cases := map[string]struct {
@@ -408,7 +489,6 @@ func TestInvalidInput(t *testing.T) {
 		},
 		"NoNodes": {
 			parameters: map[string]any{"nodes": map[string]any{"count": 0, "instanceType": "m5.large"}},
-			resources:  []resource.Name{keyVPCCNIAddon},
 			want:       "spec.parameters.nodes.count must be at least 1",
 		},
 		"MissingParameters": {

@@ -126,14 +126,5 @@ func paramsCases() []testCase {
 			composed("kubernetesCluster", obj{}, obj{"(providerConfigRef == null)": true, "managementPolicies": star}),
 			composed("controlplaneRole", obj{}, obj{"(providerConfigRef == null)": true, "managementPolicies": star}),
 		}),
-		// No node is requested: the gate is closed, so no node group is rendered.
-		renderCase("parameters-zero-nodes-before-the-node-group", obj{"nodes": obj{"count": 0}}, nil, []any{
-			composed("kubernetesCluster"),
-			expectXr(refs(6)),
-		}),
-		renderCase("parameters-zero-nodes-vpc-cni-not-ready", obj{"nodes": obj{"count": 0}}, []any{observeIn("vpc-cni-addon", "notReady")}, []any{
-			composed("vpc-cni-addon"),
-			expectXr(refs(7)),
-		}),
 	}
 }

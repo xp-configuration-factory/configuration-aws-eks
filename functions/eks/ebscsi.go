@@ -18,7 +18,14 @@ func (ebsCSIDriver) Build(in *input) (built, error) {
 	models := map[resource.Name]any{
 		keyEBSCSIDriverRole: iamRole(in, keyEBSCSIDriverRole, "ebs-csi", roleEBSCSIDriver, podIdentityTrustPolicy,
 			"arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"),
-		keyEBSCSIDriverPodIdentity: ebsCSIDriverPodIdentity(in),
+	}
+	var messages []string
+	// AWS refuses an association for a cluster it doesn't have yet, and the
+	// provider doesn't retry the creation.
+	if in.createAfter(keyEBSCSIDriverPodIdentity, keyCluster) {
+		models[keyEBSCSIDriverPodIdentity] = ebsCSIDriverPodIdentity(in)
+	} else {
+		messages = append(messages, waitsFor(keyEBSCSIDriverPodIdentity, keyCluster))
 	}
 	if in.createAfter(keyEBSCSIDriverAddon, keyEBSCSIDriverPodIdentity, keyNodeGroup) {
 		models[keyEBSCSIDriverAddon] = addon(in, keyEBSCSIDriverAddon, "aws-ebs-csi-driver", ptr.To(`{"defaultStorageClass": {"enabled": true}}`))
@@ -26,6 +33,7 @@ func (ebsCSIDriver) Build(in *input) (built, error) {
 	resources, err := toComposedResources(models)
 	return built{
 		resources: resources,
+		messages:  messages,
 		// The driver deletes the EBS volumes of the PersistentVolumes that
 		// in-cluster resources delete. Without it they are left behind.
 		edges: []usageEdge{

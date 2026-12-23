@@ -3,9 +3,10 @@ package main
 // The order the resources are composed in. Each test adds the resources that become composable once the previous ones
 // are observed and Ready, and asserts everything composed so far.
 //
-// Sequence 0 (composed immediately): the cluster, the IAM roles (control plane, node group, EBS CSI driver), the EBS
-// CSI driver's pod identity association (it waits for its role through a selector) and the ProviderConfigs.
-// Sequence 1 (the cluster is Ready): the cluster auth.
+// Sequence 0 (composed immediately): the cluster, the IAM roles (control plane, node group, EBS CSI driver) and the
+// ProviderConfigs.
+// Sequence 1 (the cluster is Ready): the cluster auth and the EBS CSI driver's pod identity association: AWS refuses
+// an association for a cluster it doesn't have yet. The render suite shows that it is not composed before.
 // Sequence 2 (the cluster auth is Ready): the vpc-cni add-on.
 // Sequence 3 (the vpc-cni add-on is Ready): the node group.
 // Sequence 4 (the pod identity association and the node group are Ready): the EBS CSI driver and pod identity agent
@@ -61,10 +62,10 @@ func sequenceTests() []metav1alpha1.CompositionTest {
 	seq0 := func() []any {
 		return []any{
 			xr(), seqCluster(), roleControlPlane(), roleNodeGroup(), roleEbsCsiDriver(),
-			ebsCsiPodIdentityAssociation(), providerConfigHelm(), providerConfigKubernetes(),
+			providerConfigHelm(), providerConfigKubernetes(),
 		}
 	}
-	seq1 := func() []any { return append(seq0(), seqClusterAuth()) }
+	seq1 := func() []any { return append(seq0(), seqClusterAuth(), ebsCsiPodIdentityAssociation()) }
 	seq2 := func() []any { return append(seq1(), vpcCniAddon()) }
 	seq3 := func() []any { return append(seq2(), nodeGroupPublic()) }
 	seq4 := func() []any { return append(seq3(), ebsCsiDriverAddon(), podIdentityAgentAddon()) }

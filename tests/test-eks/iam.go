@@ -13,9 +13,17 @@ func iamTests() []metav1alpha1.CompositionTest {
 		accessConfig(platformawsv1alpha1.EKSSpecParametersAccessConfigAuthenticationModeAPIANDCONFIGMAP, true),
 		principalArn(arn),
 	)
+	// The access entry waits for the cluster to be Ready, the policy association for the entry as well.
+	readyCluster := observedReadyCluster()
+	readyEntry := observed(accessEntry(meta("1a0d979a32b0482f0df23e1b0bbf7d1ffdf64fabbbf6d912bc958fbc2a9c937b", nil), arn),
+		"configuration-aws-eks-accessentry", map[string]any{
+			"atProvider": map[string]any{"id": "test-access-entry"},
+			"conditions": readyConditions(),
+		})
 	return build([]testCase{{
-		name: "eks-iam",
-		xr:   x,
+		name:     "eks-iam",
+		xr:       x,
+		observed: []any{readyCluster, readyEntry},
 		asserts: []any{
 			x,
 			accessEntry(

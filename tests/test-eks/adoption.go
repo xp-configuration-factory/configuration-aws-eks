@@ -12,6 +12,16 @@ import (
 	platformawsv1alpha1 "dev.upbound.io/models/io/upbound/platform/aws/v1alpha1"
 )
 
+// observedReadyCluster is a cluster that is Ready: what names it (the PodIdentityAssociation) is composed only then.
+func observedReadyCluster() map[string]any {
+	c := observedCluster("configuration-aws-eks-kubernetescluster")
+	c["status"] = map[string]any{
+		"atProvider": map[string]any{"id": "test-kubernetes-cluster"},
+		"conditions": readyConditions(),
+	}
+	return c
+}
+
 // observedCluster is a cluster that reports its id, under the given name. status.eks.clusterName is copied from its
 // metadata.name, so it has to track whichever naming mode is in force. The status is only populated from observed
 // composed resources, so these cases feed one in rather than relying on a first-pass render.
@@ -37,8 +47,9 @@ func adoptionTests() []metav1alpha1.CompositionTest {
 		// The PodIdentityAssociation's identifier is assigned by AWS and cannot be predicted, so a control plane with
 		// no prior state has no other way to adopt it. Resources absent from the map are unaffected.
 		{
-			name: "eks-external-names",
-			xr:   xr(externalNames(map[string]string{"ebsCSIDriverPodIdentityAssociation": "a-abcdefghij1234567"})),
+			name:     "eks-external-names",
+			xr:       xr(externalNames(map[string]string{"ebsCSIDriverPodIdentityAssociation": "a-abcdefghij1234567"})),
+			observed: []any{observedReadyCluster()},
 			asserts: []any{
 				eksv1beta1.PodIdentityAssociation{
 					APIVersion: ptr.To(eksv1beta1.PodIdentityAssociationAPIVersioneksAwsMUpboundIoV1Beta1),

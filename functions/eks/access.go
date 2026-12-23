@@ -16,11 +16,24 @@ func (access) Build(in *input) (built, error) {
 	if in.principalArn == "" {
 		return built{}, nil
 	}
-	resources, err := toComposedResources(map[resource.Name]any{
-		keyAccessEntry(in.principalArn):             accessEntry(in),
-		keyAccessPolicyAssociation(in.principalArn): accessPolicyAssociation(in),
-	})
-	return built{resources: resources}, err
+	// AWS refuses an access entry for a cluster it doesn't have yet, and the
+	// provider doesn't retry the creation. The policy is associated with the
+	// entry, which must exist.
+	entry, policy := keyAccessEntry(in.principalArn), keyAccessPolicyAssociation(in.principalArn)
+	models := map[resource.Name]any{}
+	var messages []string
+	if in.createAfter(entry, keyCluster) {
+		models[entry] = accessEntry(in)
+	} else {
+		messages = append(messages, waitsFor(entry, keyCluster))
+	}
+	if in.createAfter(policy, keyCluster, entry) {
+		models[policy] = accessPolicyAssociation(in)
+	} else {
+		messages = append(messages, waitsFor(policy, keyCluster, entry))
+	}
+	resources, err := toComposedResources(models)
+	return built{resources: resources, messages: messages}, err
 }
 
 func accessEntry(in *input) *eksv1beta1.AccessEntry {

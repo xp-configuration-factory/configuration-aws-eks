@@ -38,7 +38,7 @@ var kinds = map[resource.Name][2]string{
 
 // immediate are composed on the first reconcile of a minimal XR.
 var immediate = []resource.Name{
-	keyControlPlaneRole, keyCluster, keyNodeGroupRole, keyEBSCSIDriverRole, keyEBSCSIDriverPodIdentity,
+	keyControlPlaneRole, keyCluster, keyNodeGroupRole, keyEBSCSIDriverRole,
 	keyProviderConfigHelm, keyProviderConfigKubernetes,
 }
 
@@ -156,15 +156,17 @@ func TestCreationOrder(t *testing.T) {
 		ready []resource.Name
 		want  []resource.Name
 	}{
-		"Nothing":     {nil, immediate},
-		"Cluster":     {[]resource.Name{keyCluster}, with(immediate, keyClusterAuth, keyClusterSecurityGroup)},
+		"Nothing": {nil, immediate},
+		// Every resource that names the cluster waits for it to be ready: AWS has no such cluster before.
+		"Cluster":     {[]resource.Name{keyCluster}, with(immediate, keyClusterAuth, keyClusterSecurityGroup, keyEBSCSIDriverPodIdentity)},
 		"ClusterAuth": {[]resource.Name{keyClusterAuth}, with(immediate, keyClusterAuth, keyVPCCNIAddon)},
 		"VPCCNI":      {[]resource.Name{keyVPCCNIAddon}, with(immediate, keyVPCCNIAddon, keyNodeGroup)},
 		"NodeGroup":   {[]resource.Name{keyNodeGroup}, with(immediate, keyNodeGroup, keyPodIdentityAgentAddon)},
-		"PodIdentity": {[]resource.Name{keyEBSCSIDriverPodIdentity}, immediate},
+		// The association exists already, so it stays while the cluster is not ready.
+		"PodIdentity": {[]resource.Name{keyEBSCSIDriverPodIdentity}, with(immediate, keyEBSCSIDriverPodIdentity)},
 		"NodeGroupAndPodIdentity": {
 			[]resource.Name{keyNodeGroup, keyEBSCSIDriverPodIdentity},
-			with(immediate, keyNodeGroup, keyPodIdentityAgentAddon, keyEBSCSIDriverAddon),
+			with(immediate, keyNodeGroup, keyPodIdentityAgentAddon, keyEBSCSIDriverAddon, keyEBSCSIDriverPodIdentity),
 		},
 	}
 	for name, tc := range cases {
@@ -173,6 +175,65 @@ func TestCreationOrder(t *testing.T) {
 				t.Errorf("composed resources (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// The access entry and its policy association name the cluster, and the policy
+// is associated with the entry: each waits for what it needs.
+func TestAccessWaitsForTheClusterAndTheEntry(t *testing.T) {
+	parameters := map[string]any{"iam": map[string]any{"principalArn": principal}}
+	entry, policy := keyAccessEntry(principal), keyAccessPolicyAssociation(principal)
+	cases := map[string]struct {
+		observed map[string]*fnv1.Resource
+		want     []resource.Name
+	}{
+		"Nothing":         {nil, immediate},
+		"ClusterNotReady": {map[string]*fnv1.Resource{string(keyCluster): observed(t, keyCluster, false)}, with(immediate, keyClusterSecurityGroup)},
+		"ClusterReady":    {readyResources(t, keyCluster), with(immediate, keyClusterAuth, keyClusterSecurityGroup, keyEBSCSIDriverPodIdentity, entry)},
+		"EntryNotReady": {
+			map[string]*fnv1.Resource{string(keyCluster): observed(t, keyCluster, true), string(entry): observed(t, entry, false)},
+			with(immediate, keyClusterAuth, keyClusterSecurityGroup, keyEBSCSIDriverPodIdentity, entry),
+		},
+		"EntryReady": {
+			readyResources(t, keyCluster, entry),
+			with(immediate, keyClusterAuth, keyClusterSecurityGroup, keyEBSCSIDriverPodIdentity, entry, policy),
+		},
+		// The entry exists, so it stays while the cluster is not ready.
+		"EntryExistsClusterNotReady": {
+			map[string]*fnv1.Resource{string(keyCluster): observed(t, keyCluster, false), string(entry): observed(t, entry, false)},
+			with(immediate, keyClusterSecurityGroup, entry),
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if diff := cmp.Diff(sorted(tc.want...), composedNames(t, parameters, tc.observed)); diff != "" {
+				t.Errorf("composed resources (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A closed gate says what it waits for.
+func TestClosedGatesSayWhatTheyWaitFor(t *testing.T) {
+	parameters := map[string]any{"iam": map[string]any{"principalArn": principal}}
+	rsp := run(t, &fnv1.RunFunctionRequest{Observed: &fnv1.State{Composite: xr(t, parameters)}})
+	var got []string
+	for _, r := range rsp.GetResults() {
+		got = append(got, r.GetMessage())
+	}
+	slices.Sort(got)
+	entry, policy := keyAccessEntry(principal), keyAccessPolicyAssociation(principal)
+	want := []string{
+		waitsFor(keyEBSCSIDriverPodIdentity, keyCluster),
+		waitsFor(entry, keyCluster),
+		waitsFor(policy, keyCluster, entry),
+	}
+	slices.Sort(want)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("messages (-want +got):\n%s", diff)
+	}
+	if !strings.Contains(waitsFor(keyEBSCSIDriverPodIdentity, keyCluster), "kubernetesCluster is ready") {
+		t.Errorf("message does not name what it waits for")
 	}
 }
 

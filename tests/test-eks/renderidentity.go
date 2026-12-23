@@ -4,7 +4,6 @@ package main
 // Deterministic) or leaves to Crossplane (Generated), and the external name it sets or leaves out.
 
 func identityCases() []testCase {
-	withPrincipal := obj{"iam": obj{"principalArn": rPrincipal}}
 
 	// Unnamed by the function: Crossplane names it after the XR, and no external name.
 	unnamed := func(key string) obj { return composed(key, merge(generated, noExternalName)) }
@@ -21,9 +20,6 @@ func identityCases() []testCase {
 		"kubernetesCluster",
 		"nodegroupRole",
 		"ebsCSIDriverRole",
-		"ebsCSIDriverPodIdentityAssociation",
-		accessEntryKey,
-		accessPolicyKey,
 	}
 	var generatedFirstRender []any
 	for _, k := range firstRender {
@@ -34,9 +30,6 @@ func identityCases() []testCase {
 		named("kubernetesCluster", rID+"-eks"),
 		named("nodegroupRole", rID+"-eks-nodegroup"),
 		named("ebsCSIDriverRole", rID+"-ebs-csi"),
-		unnamed("ebsCSIDriverPodIdentityAssociation"),
-		unnamed(accessEntryKey),
-		unnamed(accessPolicyKey),
 	}
 
 	// A cluster that reports its security group, and one that does not.
@@ -48,29 +41,48 @@ func identityCases() []testCase {
 
 	return []testCase{
 		renderCase("identity-generated-names", withPrincipal, nil,
-			concat(generatedFirstRender, providerConfigs, []any{expectXr(refs(9))})),
+			concat(generatedFirstRender, providerConfigs, []any{expectXr(refs(6))})),
 		renderCase("identity-deterministic-names", merge(obj{"naming": "Deterministic"}, withPrincipal), nil,
-			concat(deterministicFirstRender, providerConfigs, []any{expectXr(refs(9))})),
+			concat(deterministicFirstRender, providerConfigs, []any{expectXr(refs(6))})),
 		// The node group is named {id}-ng-public once its gate opens.
 		renderCase("identity-deterministic-node-group", obj{"naming": "Deterministic"}, []any{observe("vpc-cni-addon")}, []any{
 			named("nodeGroupPublic", rID+"-ng-public"),
 			composed("kubernetesCluster", obj{"(name == 'shop-eks')": true}),
-			expectXr(refs(9)),
+			expectXr(refs(8)),
 		}),
 		renderCase("identity-generated-node-group", obj{}, []any{observe("vpc-cni-addon")}, []any{
 			unnamed("nodeGroupPublic"),
-			expectXr(refs(9)),
+			expectXr(refs(8)),
 		}),
 		// Each gate that opens composes a resource Crossplane names itself.
 		renderCase("identity-cluster-ready-with-security-group", obj{}, []any{clusterWithSG}, []any{
 			unnamed("kubernetesClusterAuth"),
+			unnamed("ebsCSIDriverPodIdentityAssociation"),
 			securityGroup,
 			expectXr(refs(9)),
 		}),
 		renderCase("identity-cluster-ready", obj{}, []any{cluster}, []any{
 			unnamed("kubernetesClusterAuth"),
+			unnamed("ebsCSIDriverPodIdentityAssociation"),
 			expectXr(refs(8)),
 		}),
+		// The access entry names the cluster as well; the policy association waits for the entry.
+		renderCase("identity-access-cluster-ready", withPrincipal, []any{cluster}, []any{
+			unnamed("kubernetesClusterAuth"),
+			unnamed("ebsCSIDriverPodIdentityAssociation"),
+			unnamed(accessEntryKey),
+			expectXr(refs(9)),
+		}),
+		renderCase("identity-access-entry-ready", withPrincipal, []any{cluster, observe(accessEntryKey)}, []any{
+			unnamed(accessPolicyKey),
+			expectXr(refs(10)),
+		}),
+		renderCase("identity-deterministic-access-entry-ready", merge(obj{"naming": "Deterministic"}, withPrincipal),
+			[]any{cluster, observe(accessEntryKey)}, []any{
+				unnamed("ebsCSIDriverPodIdentityAssociation"),
+				unnamed(accessPolicyKey),
+				expectXr(refs(10)),
+			}),
 		renderCase("identity-cluster-auth-ready", obj{}, []any{cluster, observe("kubernetesClusterAuth")}, []any{
 			unnamed("vpc-cni-addon"),
 			expectXr(refs(9)),
@@ -93,7 +105,7 @@ func identityCases() []testCase {
 		// The pod identity agent only needs the node group, the EBS driver also the association.
 		renderCase("identity-node-group-ready", obj{}, []any{observe("nodeGroupPublic")}, []any{
 			unnamed("eks-pod-identity-agent-addon"),
-			expectXr(refs(9)),
+			expectXr(refs(8)),
 		}),
 		renderCase("identity-pod-identity-association-ready", obj{}, []any{observe("ebsCSIDriverPodIdentityAssociation")}, []any{
 			expectXr(refs(7)),

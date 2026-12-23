@@ -9,6 +9,7 @@ func paramsCases() []testCase {
 		observeWith("kubernetesCluster", "ready", obj{"vpcConfig": obj{"clusterSecurityGroupId": rSGID}}, ""),
 		observe("kubernetesClusterAuth"),
 		observe("vpc-cni-addon"),
+		observe(accessEntryKey), // the policy association waits for the entry
 	}
 
 	tags := func(key string) obj {
@@ -63,6 +64,11 @@ func paramsCases() []testCase {
 			composed("controlplaneRole", obj{}, common("default", star)),
 			composed("nodegroupRole", obj{}, common("default", star)),
 			composed("ebsCSIDriverRole", obj{}, common("default", star)),
+			// The base six, the add-on observed and the node group behind it: no association, it waits for the cluster.
+			expectXr(refs(8)),
+		}),
+		// The association names the cluster, so it is rendered once the cluster is ready.
+		renderCase("parameters-defaults-cluster-ready", obj{}, []any{observe("kubernetesCluster")}, []any{
 			composed("ebsCSIDriverPodIdentityAssociation", obj{}, common("default", star)),
 		}),
 		// Every parameter at a value of its own.
@@ -123,11 +129,11 @@ func paramsCases() []testCase {
 		// No node is requested: the gate is closed, so no node group is rendered.
 		renderCase("parameters-zero-nodes-before-the-node-group", obj{"nodes": obj{"count": 0}}, nil, []any{
 			composed("kubernetesCluster"),
-			expectXr(refs(7)),
+			expectXr(refs(6)),
 		}),
 		renderCase("parameters-zero-nodes-vpc-cni-not-ready", obj{"nodes": obj{"count": 0}}, []any{observeIn("vpc-cni-addon", "notReady")}, []any{
 			composed("vpc-cni-addon"),
-			expectXr(refs(8)),
+			expectXr(refs(7)),
 		}),
 	}
 }

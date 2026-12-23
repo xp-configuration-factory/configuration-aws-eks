@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/crossplane/function-sdk-go/errors"
 	fnv1 "github.com/crossplane/function-sdk-go/proto/v1"
 	"github.com/crossplane/function-sdk-go/request"
@@ -73,6 +76,15 @@ func (in *input) createAfter(name resource.Name, others ...resource.Name) bool {
 		}
 	}
 	return true
+}
+
+// waitsFor is the message of a closed gate: what the resource waits for.
+func waitsFor(name resource.Name, others ...resource.Name) string {
+	var names []string
+	for _, o := range others {
+		names = append(names, string(o))
+	}
+	return fmt.Sprintf("%s is composed once %s is ready", name, strings.Join(names, " and "))
 }
 
 // observedString is empty when the resource or the field isn't there.

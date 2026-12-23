@@ -14,6 +14,7 @@ func externalNamesCases() []testCase {
 		"vpc-cni-addon",
 		"nodeGroupPublic",
 		"ebsCSIDriverPodIdentityAssociation",
+		accessEntryKey, // the policy association waits for the entry
 		"aws-ebs-csi-driver-addon",
 		"eks-pod-identity-agent-addon",
 	} {

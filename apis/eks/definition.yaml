@@ -158,3 +158,13 @@ spec:
         - spec
         type: object
     served: true
+    additionalPrinterColumns:
+    - name: Region
+      type: string
+      jsonPath: .spec.parameters.region
+    - name: Version
+      type: string
+      jsonPath: .spec.parameters.version
+    - name: Cluster
+      type: string
+      jsonPath: .status.eks.clusterName

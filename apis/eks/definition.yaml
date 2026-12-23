@@ -32,12 +32,17 @@ spec:
                     description: Region is the region you'd like your resource to be created in.
                   accessConfig:
                     type: object
+                    description: Configures how the cluster authenticates and authorizes access for IAM principals, including how the cluster creator is granted access.
                     properties:
                       bootstrapClusterCreatorAdminPermissions:
                         type: boolean
                         description: Whether or not to bootstrap the access config values to the cluster. Default is false.
                       authenticationMode:
                         type: string
+                        description: |-
+                          How IAM principals are authenticated to the cluster. CONFIG_MAP uses only the aws-auth ConfigMap,
+                          API uses only EKS access entries managed through the EKS API, and API_AND_CONFIG_MAP accepts both,
+                          with access entries taking precedence. Defaults to CONFIG_MAP.
                         enum:
                         - CONFIG_MAP
                         - API

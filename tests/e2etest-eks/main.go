@@ -42,7 +42,7 @@ func main() {
 					Channel: ptr.To(metav1alpha1.E2ETestSpecCrossplaneAutoUpgradeChannelNone),
 				},
 				State:   ptr.To(metav1alpha1.E2ETestSpecCrossplaneStateRunning),
-				Version: ptr.To("2.5.0-up.1"),
+				Version: ptr.To("2.5.0-up.2"),
 			},
 			CleanupTimeoutSeconds: ptr.To(600),
 			SetupTimeoutSeconds:   ptr.To(600),
